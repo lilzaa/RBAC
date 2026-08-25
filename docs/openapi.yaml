@@ -1,0 +1,448 @@
+openapi: 3.0.3
+info:
+  title: Axorvian RBAC API
+  description: Production-grade REST API with JWT auth, role-based access control, validation, audit logging, and standardized responses.
+  version: 1.0.0
+  contact:
+    name: Axorvian Intern
+servers:
+  - url: http://localhost:5000/api
+    description: Local server
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        statusCode: { type: integer, example: 400 }
+        message: { type: string }
+        errors: { type: array, items: { type: object } }
+    Success:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        statusCode: { type: integer, example: 200 }
+        message: { type: string }
+        data: { type: object }
+        meta: { type: object }
+    User:
+      type: object
+      properties:
+        _id: { type: string }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [user, admin] }
+        isVerified: { type: boolean }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Resource:
+      type: object
+      properties:
+        _id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        status: { type: string, enum: [draft, published, archived] }
+        category: { type: string }
+        tags: { type: array, items: { type: string } }
+        owner: { type: object }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Auth
+    description: Authentication endpoints
+  - name: Profile
+    description: Current user profile
+  - name: Resources
+    description: CRUD for resources
+  - name: Admin
+    description: Admin-only operations
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+                role: { type: string, enum: [user, admin] }
+      responses:
+        '201': { description: Created }
+        '409': { description: Email already registered }
+        '422': { description: Validation failed }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200': { description: Login successful }
+        '401': { description: Invalid credentials }
+        '403': { description: Email not verified or deactivated }
+
+  /auth/refresh-token:
+    post:
+      tags: [Auth]
+      summary: Exchange refresh token for new access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200': { description: Token refreshed }
+        '401': { description: Invalid refresh token }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Invalidate refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200': { description: Logged out }
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request a password reset link
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200': { description: Reset link sent if email exists }
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset password with token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200': { description: Password reset }
+        '400': { description: Invalid or expired token }
+
+  /auth/verify-email/{token}:
+    get:
+      tags: [Auth]
+      summary: Verify email with token
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Email verified }
+        '400': { description: Invalid token }
+
+  /users/me:
+    get:
+      tags: [Profile]
+      summary: Get current user profile
+      responses:
+        '200': { description: Profile fetched }
+        '401': { description: Unauthorized }
+    patch:
+      tags: [Profile]
+      summary: Update current user profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+      responses:
+        '200': { description: Profile updated }
+        '409': { description: Email in use }
+
+  /users/me/password:
+    patch:
+      tags: [Profile]
+      summary: Change password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { type: string, format: password }
+      responses:
+        '200': { description: Password changed }
+        '401': { description: Current password incorrect }
+
+  /resources:
+    get:
+      tags: [Resources]
+      summary: List resources (pagination, search, filter, sort)
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 10 } }
+        - { name: sort, in: query, schema: { type: string, default: createdAt } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [draft, published, archived] } }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: createdFrom, in: query, schema: { type: string, format: date } }
+        - { name: createdTo, in: query, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Resources fetched }
+    post:
+      tags: [Resources]
+      summary: Create a resource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                status: { type: string, enum: [draft, published, archived] }
+                category: { type: string }
+                tags: { type: array, items: { type: string } }
+      responses:
+        '201': { description: Resource created }
+        '422': { description: Validation failed }
+
+  /resources/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Resources]
+      summary: Get a resource by ID
+      responses:
+        '200': { description: Resource fetched }
+        '404': { description: Not found }
+    put:
+      tags: [Resources]
+      summary: Full update (owner or admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Resource' }
+      responses:
+        '200': { description: Updated }
+        '403': { description: Forbidden }
+    patch:
+      tags: [Resources]
+      summary: Partial update (owner or admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Resource' }
+      responses:
+        '200': { description: Updated }
+        '403': { description: Forbidden }
+    delete:
+      tags: [Resources]
+      summary: Soft delete (owner or admin)
+      responses:
+        '200': { description: Deleted }
+        '403': { description: Forbidden }
+
+  /resources/bulk/status:
+    post:
+      tags: [Resources]
+      summary: Bulk update status (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids, status]
+              properties:
+                ids: { type: array, items: { type: string } }
+                status: { type: string, enum: [draft, published, archived] }
+      responses:
+        '200': { description: Bulk status updated }
+        '403': { description: Admin only }
+
+  /resources/bulk/delete:
+    post:
+      tags: [Resources]
+      summary: Bulk soft delete (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, items: { type: string } }
+      responses:
+        '200': { description: Bulk delete done }
+        '403': { description: Admin only }
+
+  /resources/export/all:
+    get:
+      tags: [Resources]
+      summary: Export all resources (admin only)
+      responses:
+        '200': { description: Export fetched }
+        '403': { description: Admin only }
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: List all users (admin only)
+      parameters:
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: role, in: query, schema: { type: string, enum: [user, admin] } }
+        - { name: isActive, in: query, schema: { type: boolean } }
+      responses:
+        '200': { description: Users fetched }
+        '403': { description: Admin only }
+
+  /admin/users/{id}:
+    get:
+      tags: [Admin]
+      summary: View any user (admin only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: User fetched }
+        '404': { description: Not found }
+
+  /admin/users/{id}/role:
+    patch:
+      tags: [Admin]
+      summary: Update user role (admin only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [user, admin] }
+      responses:
+        '200': { description: Role updated }
+
+  /admin/users/{id}/status:
+    patch:
+      tags: [Admin]
+      summary: Activate/deactivate a user (admin only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isActive]
+              properties:
+                isActive: { type: boolean }
+      responses:
+        '200': { description: Status updated }
+
+  /admin/users/{id}:
+    delete:
+      tags: [Admin]
+      summary: Permanently delete a user and their resources (admin only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: User deleted }
+
+  /admin/audit-logs:
+    get:
+      tags: [Admin]
+      summary: View audit logs (admin only)
+      parameters:
+        - { name: userId, in: query, schema: { type: string } }
+        - { name: action, in: query, schema: { type: string } }
+        - { name: module, in: query, schema: { type: string } }
+        - { name: createdFrom, in: query, schema: { type: string, format: date } }
+        - { name: createdTo, in: query, schema: { type: string, format: date } }
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        '200': { description: Audit logs fetched }
+        '403': { description: Admin only }
+
+  /admin/stats:
+    get:
+      tags: [Admin]
+      summary: Platform statistics (admin only)
+      responses:
+        '200': { description: Stats fetched }
+        '403': { description: Admin only }
